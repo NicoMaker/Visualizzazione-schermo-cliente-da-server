@@ -112,6 +112,16 @@
           </div>
         </div>
       </section>
+      <section class="panel card">
+        <h2><span class="n">4</span>Chat con il cliente</h2>
+        <div class="chat">
+          <div class="chat-log" id="chatLog" aria-live="polite"></div>
+          <div class="chat-form">
+            <input id="chatInput" type="text" maxlength="500" placeholder="Scrivi al cliente…" autocomplete="off" />
+            <button class="btn primary" id="chatSend" type="button">Invia</button>
+          </div>
+        </div>
+      </section>
     </main>
 
     <!-- Live: lo schermo del cliente -->
@@ -123,6 +133,10 @@
           <span class="muted" id="liveInfo"></span>
         </div>
         <div class="tb-group">
+          <span class="muted" id="ctlInfo" hidden></span>
+          <button id="zoomOut" class="btn ghost" type="button" hidden title="Riduci zoom della scheda del cliente">Zoom −</button>
+          <button id="zoomReset" class="btn ghost" type="button" hidden title="Zoom 100%">100%</button>
+          <button id="zoomIn" class="btn ghost" type="button" hidden title="Aumenta zoom della scheda del cliente">Zoom +</button>
           <span class="muted" id="liveStats"></span>
           <label
             class="fs-auto"
@@ -140,6 +154,18 @@
       </header>
       <div class="stage" id="stage">
         <video id="remote" autoplay playsinline muted></video>
+        <div class="chat-float">
+          <div class="chat-panel" id="chatPanel" hidden>
+            <div class="chat-log" id="chatLog2" aria-live="polite"></div>
+            <div class="chat-form">
+              <input id="chatInput2" type="text" maxlength="500" placeholder="Scrivi al cliente…" autocomplete="off" />
+              <button class="btn primary" id="chatSend2" type="button">Invia</button>
+            </div>
+          </div>
+          <button id="chatToggle" class="btn ghost" type="button">
+            💬 Chat<span class="chat-badge" id="chatBadge" hidden>0</span>
+          </button>
+        </div>
         <button id="fsPrompt" class="fs-prompt" type="button" hidden>
           Clicca ovunque per passare a schermo intero
         </button>

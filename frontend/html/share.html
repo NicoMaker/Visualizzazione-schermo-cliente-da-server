@@ -84,11 +84,47 @@
         <li>Puoi smettere in qualsiasi momento, da qui o dal browser.</li>
       </ul>
 
+      <details class="notes" id="helpBox">
+        <summary><strong>Il tecnico deve agire sul tuo computer?</strong></summary>
+        <p class="muted">
+          Questa pagina permette solo di vedere (e scorrere/zoomare una
+          scheda). Per far aprire pagine o usare programmi al tecnico, usa
+          <strong>Assistenza rapida</strong>, già inclusa in Windows, senza
+          scaricare nulla:
+        </p>
+        <ol>
+          <li>Premi <strong>Win + Ctrl + Q</strong> (oppure cerca "Assistenza rapida" nel menu Start).</li>
+          <li>Sotto <strong>Ottieni assistenza</strong> scrivi il codice a 6 cifre che ti detta il tecnico.</li>
+          <li>Quando compare la richiesta, scegli <strong>Consenti</strong>. Puoi interrompere in qualsiasi momento con <strong>Termina</strong> o chiudendo la finestra.</li>
+        </ol>
+      </details>
+
+      <section class="chat" id="chat" aria-label="Chat con il tecnico">
+        <div class="chat-log" id="chatLog" aria-live="polite"></div>
+        <div class="chat-form">
+          <input
+            id="chatInput"
+            type="text"
+            maxlength="500"
+            placeholder="Scrivi al tecnico…"
+            autocomplete="off"
+          />
+          <button class="btn primary" id="chatSend" type="button">Invia</button>
+        </div>
+      </section>
+
       <p id="msg" class="msg" role="alert" hidden></p>
 
-      <button class="btn primary block" id="startBtn" type="button">
-        Condividi
+      <button class="btn primary block" id="startTabBtn" type="button">
+        Condividi una scheda del browser (il tecnico può scorrere e zoomare)
       </button>
+      <button class="btn block" id="startBtn" type="button">
+        Condividi lo schermo intero (solo visione)
+      </button>
+      <p class="muted" id="tabNote" hidden>
+        La modalità "scheda" con scorrimento e zoom richiede Chrome o Edge
+        recenti (versione 136 o superiore).
+      </p>
       <button class="btn danger block" id="stopBtn" type="button" hidden>
         Interrompi la condivisione
       </button>

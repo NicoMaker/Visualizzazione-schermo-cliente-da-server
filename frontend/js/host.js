@@ -11,6 +11,13 @@
     liveStats: $("liveStats"),
     liveKick: $("liveKick"),
     fsBtn: $("fsBtn"),
+    ctlInfo: $("ctlInfo"),
+    zoomIn: $("zoomIn"),
+    zoomOut: $("zoomOut"),
+    zoomReset: $("zoomReset"),
+    chatPanel: $("chatPanel"),
+    chatToggle: $("chatToggle"),
+    chatBadge: $("chatBadge"),
     fsPrompt: $("fsPrompt"),
     fsAuto: $("fsAuto"),
     badge: $("stateBadge"),
@@ -134,6 +141,8 @@
 
   function render(next) {
     state = next;
+    if (!next.session) clearChat();
+    else flushRead();
 
     els.otpCode.replaceChildren(
       ...[...state.otp.code].map((d) => {
@@ -274,6 +283,119 @@
   const rtc = { pc: null, id: null, pending: [], live: false };
   let queue = Promise.resolve(); // i messaggi di signaling vengono elaborati in ordine
   let statsTimer = null;
+  /* ---- Chat (due viste: pannello di attesa e finestra sul video) ---- */
+  const chatViews = [
+    { log: $("chatLog"), input: $("chatInput"), btn: $("chatSend") },
+    { log: $("chatLog2"), input: $("chatInput2"), btn: $("chatSend2") },
+  ];
+  let unread = 0;
+  const timeNow = (ts) =>
+    new Date(ts || Date.now()).toLocaleTimeString("it-IT", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+  const newId = () => Math.random().toString(36).slice(2, 12);
+  const sentLabels = new Map(); // id -> {els:[small,small], base}
+  let pendingRead = [];
+
+  // Stati come WhatsApp: ... (invio) -> ✓ (server) -> ✓✓ (consegnato) -> ✓✓ blu (letto)
+  const RANK = { sent: 1, delivered: 2, read: 3 };
+  const TICKS = { sent: " · ✓", delivered: " · ✓✓", read: " · ✓✓ Letto" };
+  function paint(el, base, status) {
+    el.textContent = base + TICKS[status];
+    el.classList.toggle("read", status === "read");
+  }
+  function setStatus(ids, status) {
+    for (const id of ids) {
+      const l = sentLabels.get(id);
+      if (!l || l.rank >= RANK[status]) continue;
+      l.rank = RANK[status];
+      for (const el of l.els) paint(el, l.base, status);
+    }
+  }
+
+  // "Letto" = pagina in primo piano e chat visibile (pannello di attesa, oppure finestra chat aperta)
+  function flushRead() {
+    if (!pendingRead.length || document.visibilityState !== "visible") return;
+    if (showingLive && els.chatPanel.hidden) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    send({ type: "read", ids: pendingRead });
+    pendingRead = [];
+  }
+  document.addEventListener("visibilitychange", flushRead);
+  window.addEventListener("focus", flushRead);
+
+  function clearChat() {
+    sentLabels.clear();
+    pendingRead = [];
+    for (const v of chatViews) {
+      if (!v.log.childElementCount) continue;
+      v.log.textContent = "";
+    }
+    unread = 0;
+    els.chatBadge.hidden = true;
+  }
+
+  function addChat(kind, text, ts, id) {
+    const entry = { els: [], base: "", rank: 0 };
+    for (const v of chatViews) {
+      const item = document.createElement("div");
+      item.className = "chat-msg " + kind;
+      item.append(document.createTextNode(text));
+      if (kind !== "sys") {
+        const t = document.createElement("small");
+        entry.base = (kind === "me" ? "Tu" : "Cliente") + " · " + timeNow(ts);
+        t.textContent = kind === "me" ? entry.base + " · …" : entry.base;
+        item.append(t);
+        entry.els.push(t);
+      }
+      v.log.append(item);
+      v.log.scrollTop = v.log.scrollHeight;
+    }
+    if (kind === "me" && id) sentLabels.set(id, entry);
+    if (kind === "them" && els.chatPanel.hidden) {
+      unread += 1;
+      els.chatBadge.textContent = String(unread);
+      els.chatBadge.hidden = false;
+    }
+  }
+
+  function sendChat(view) {
+    const text = view.input.value.trim().slice(0, 500);
+    if (!text) return;
+    if (!peer.connected) {
+      addChat("sys", "Nessun cliente collegato.");
+      return;
+    }
+    const id = newId();
+    send({ type: "chat", text, id });
+    addChat("me", text, Date.now(), id);
+    view.input.value = "";
+  }
+
+  for (const v of chatViews) {
+    v.btn.addEventListener("click", () => sendChat(v));
+    v.input.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // niente scorciatoie (es. "F") mentre scrivi
+      if (e.key === "Enter") {
+        e.preventDefault();
+        sendChat(v);
+      }
+    });
+  }
+  els.chatToggle.addEventListener("click", () => {
+    els.chatPanel.hidden = !els.chatPanel.hidden;
+    if (!els.chatPanel.hidden) {
+      flushRead();
+      unread = 0;
+      els.chatBadge.hidden = true;
+      chatViews[1].input.focus();
+    }
+  });
+
+  let ctl = null; // data channel di controllo (scroll/zoom)
+  let ctlOk = false; // il cliente ha condiviso una scheda controllabile
   let lastBytes = 0;
   let lastStatsAt = 0;
 
@@ -281,8 +403,84 @@
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
   };
 
+  /* ---- Controllo limitato: scroll con la rotella + zoom, sulla scheda condivisa ---- */
+  function setCtl(on, zoom) {
+    ctlOk = !!on;
+    for (const b of [els.zoomIn, els.zoomOut, els.zoomReset]) b.hidden = !ctlOk;
+    els.ctlInfo.hidden = !ctlOk;
+    els.ctlInfo.textContent = ctlOk
+      ? "Controllo: rotella = scorri" + (zoom ? " · zoom " + zoom + "%" : "")
+      : "";
+    els.video.style.cursor = ctlOk ? "ns-resize" : "";
+  }
+
+  function sendCtl(obj) {
+    if (ctl && ctl.readyState === "open") ctl.send(JSON.stringify(obj));
+  }
+
+  function attachCtl(ch) {
+    ctl = ch;
+    ch.onmessage = (e) => {
+      let m;
+      try {
+        m = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      if (m.t === "caps") setCtl(m.control, m.zoom);
+      else if (m.t === "error")
+        els.ctlInfo.textContent =
+          "Il cliente non ha concesso il permesso di controllo (" + m.name + ")";
+    };
+    ch.onclose = () => {
+      if (ctl === ch) {
+        ctl = null;
+        setCtl(false);
+      }
+    };
+  }
+
+  // Coordinate normalizzate (0..1) del puntatore dentro l'immagine del video (object-fit: contain)
+  function videoPoint(ev) {
+    const v = els.video;
+    if (!v.videoWidth) return null;
+    const r = v.getBoundingClientRect();
+    const k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
+    const w = v.videoWidth * k;
+    const h = v.videoHeight * k;
+    const x = (ev.clientX - (r.left + (r.width - w) / 2)) / w;
+    const y = (ev.clientY - (r.top + (r.height - h) / 2)) / h;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+    return { x, y };
+  }
+
+  els.video.addEventListener(
+    "wheel",
+    (ev) => {
+      if (!ctlOk) return;
+      const p = videoPoint(ev);
+      if (!p) return;
+      ev.preventDefault();
+      const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 400 : 1;
+      // stesso segno usato dall'esempio ufficiale di Captured Surface Control
+      sendCtl({
+        t: "wheel",
+        x: p.x,
+        y: p.y,
+        dx: -ev.deltaX * unit,
+        dy: -ev.deltaY * unit,
+      });
+    },
+    { passive: false },
+  );
+  els.zoomIn.addEventListener("click", () => sendCtl({ t: "zoom", dir: 1 }));
+  els.zoomOut.addEventListener("click", () => sendCtl({ t: "zoom", dir: -1 }));
+  els.zoomReset.addEventListener("click", () => sendCtl({ t: "zoom", dir: 0 }));
+
   function closePc() {
     clearInterval(statsTimer);
+    ctl = null;
+    setCtl(false);
     if (rtc.pc) {
       rtc.pc.ontrack = null;
       rtc.pc.onicecandidate = null;
@@ -343,6 +541,9 @@
     rtc.pc = pc;
     rtc.id = msg.pc;
 
+    pc.ondatachannel = (e) => {
+      if (e.channel.label === "control") attachCtl(e.channel);
+    };
     pc.ontrack = (e) => {
       els.video.srcObject = e.streams[0] || new MediaStream([e.track]);
       els.video.play().catch(() => {});
@@ -416,6 +617,23 @@
           break;
         case "signal":
           queue = queue.then(() => onSignal(msg)).catch(() => {});
+          break;
+        case "chat":
+          if (typeof msg.text === "string") {
+            addChat("them", msg.text, msg.ts);
+            if (typeof msg.id === "string") {
+              send({ type: "delivered", ids: [msg.id] }); // consegnato: automatico
+              pendingRead.push(msg.id);
+            }
+            flushRead();
+          }
+          break;
+        case "sent":
+          if (typeof msg.id === "string") setStatus([msg.id], "sent");
+          break;
+        case "delivered":
+        case "read":
+          if (Array.isArray(msg.ids)) setStatus(msg.ids, msg.type);
           break;
         default:
       }

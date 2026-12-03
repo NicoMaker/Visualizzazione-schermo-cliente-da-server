@@ -63,6 +63,17 @@ function parse(raw, isBinary) {
   }
 }
 
+const ID_RE = /^[A-Za-z0-9_-]{1,20}$/;
+const chatId = (msg) =>
+  typeof msg.id === "string" && ID_RE.test(msg.id) ? msg.id : undefined;
+const readIds = (msg) =>
+  Array.isArray(msg.ids)
+    ? msg.ids.filter((i) => typeof i === "string" && ID_RE.test(i)).slice(0, 50)
+    : [];
+
+const chatText = (msg) =>
+  typeof msg.text === "string" ? msg.text.trim().slice(0, 500) : "";
+
 const validSignal = (msg) =>
   typeof msg.pc === "string" &&
   /^[A-Za-z0-9_-]{1,40}$/.test(msg.pc) &&
@@ -107,6 +118,20 @@ function onClient(ws, session) {
         if (validSignal(msg))
           send(hostWs, { type: "signal", pc: msg.pc, data: msg.data });
         break;
+      case "chat": {
+        const text = chatText(msg);
+        if (text) {
+          send(hostWs, { type: "chat", text, id: chatId(msg), ts: Date.now() });
+          send(ws, { type: "sent", id: chatId(msg) }); // ✓ = arrivato al server
+        }
+        break;
+      }
+      case "delivered":
+      case "read": {
+        const ids = readIds(msg);
+        if (ids.length) send(hostWs, { type: msg.type, ids });
+        break;
+      }
       default:
     }
   });
@@ -141,7 +166,27 @@ function onHost(ws) {
   ws.on("message", (raw, isBinary) => {
     if (!ws.allow()) return;
     const msg = parse(raw, isBinary);
-    if (!msg || msg.type !== "signal" || !validSignal(msg)) return;
+    if (!msg) return;
+    if (msg.type === "chat") {
+      const text = chatText(msg);
+      if (text) {
+        send(clientSocket(auth.activeSession()), {
+          type: "chat",
+          text,
+          id: chatId(msg),
+          ts: Date.now(),
+        });
+        send(ws, { type: "sent", id: chatId(msg) });
+      }
+      return;
+    }
+    if (msg.type === "delivered" || msg.type === "read") {
+      const ids = readIds(msg);
+      if (ids.length)
+        send(clientSocket(auth.activeSession()), { type: msg.type, ids });
+      return;
+    }
+    if (msg.type !== "signal" || !validSignal(msg)) return;
     const target = clientSocket(auth.activeSession());
     send(target, { type: "signal", pc: msg.pc, data: msg.data });
   });

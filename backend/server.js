@@ -25,7 +25,7 @@ app.use((req, res, next) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader(
     "Permissions-Policy",
-    "camera=(), microphone=(), geolocation=(), display-capture=(self)",
+    "camera=(), microphone=(), geolocation=(), display-capture=(self), captured-surface-control=(self)",
   );
   res.setHeader(
     "Content-Security-Policy",
